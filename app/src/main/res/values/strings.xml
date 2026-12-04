@@ -1,0 +1,78 @@
+<resources>
+    <string name="app_name">Line</string>
+    <string name="call_notification_channel_name">Active Calls</string>
+    <string name="call_notification_channel_desc">Notifications for ongoing telephone calls</string>
+    <string name="incoming_call_channel_name">Incoming Calls</string>
+    <string name="incoming_call_channel_desc">High-priority alerts for incoming calls</string>
+    <string name="missed_call_channel_name">Missed Calls</string>
+    <string name="missed_call_channel_desc">Notifications for missed incoming calls</string>
+    <string name="reminders_channel_name">Call Reminders</string>
+    <string name="reminders_channel_desc">Notifications for scheduled call callbacks and follow-ups</string>
+    
+    <!-- Navigation Tabs -->
+    <string name="tab_recents">Recents</string>
+    <string name="tab_favorites">Favorites</string>
+    <string name="tab_contacts">Contacts</string>
+    <string name="tab_keypad">Keypad</string>
+
+    <!-- Accessibility Labels -->
+    <string name="slide_to_answer">Slide to answer</string>
+    <string name="action_answer">Answer call</string>
+    <string name="action_decline">Decline call</string>
+    <string name="action_end_call">End call</string>
+    <string name="action_mute">Mute microphone</string>
+    <string name="action_unmute">Unmute microphone</string>
+    <string name="action_speaker">Turn on speaker</string>
+    <string name="action_earpiece">Turn on earpiece</string>
+    <string name="action_bluetooth">Use Bluetooth audio</string>
+    <string name="action_hold">Hold call</string>
+    <string name="action_unhold">Resume call</string>
+    <string name="action_keypad">Open keypad</string>
+    <string name="action_back">Back</string>
+    <string name="action_delete">Delete digit</string>
+    <string name="action_call">Call</string>
+    <string name="action_message">Message</string>
+    <string name="action_block">Block</string>
+    <string name="action_unblock">Unblock</string>
+    <string name="action_redial">Redial</string>
+    <string name="action_done">Done</string>
+    
+    <!-- Call States -->
+    <string name="call_state_incoming">Incoming call</string>
+    <string name="call_state_dialing">Calling…</string>
+    <string name="call_state_connecting">Connecting…</string>
+    <string name="call_state_active">Connected</string>
+    <string name="call_state_on_hold">On hold</string>
+    <string name="call_state_disconnected">Call ended</string>
+    <string name="call_unknown_caller">Unknown Caller</string>
+    <string name="call_private_number">Private Number</string>
+    
+    <!-- Modules & Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_simple_mode">Simple Mode</string>
+    <string name="settings_spam_shield">Spam Shield</string>
+    <string name="settings_poster_studio">Contact Poster Studio</string>
+    <string name="settings_reminders">Callback Reminders</string>
+    <string name="settings_tts">Voice Caller Announcement</string>
+
+    <!-- Onboarding / Permissions -->
+    <string name="onboarding_title">The art of conversation.</string>
+    <string name="onboarding_subtitle">Line requires default phone app status to answer calls, manage audio, and provide seamless lock-screen calling.</string>
+    <string name="btn_set_default">Set as Default Phone</string>
+    <string name="btn_continue">Continue</string>
+    <string name="status_default_granted">Line is your default phone app</string>
+    <string name="status_default_required">Default phone app permission is required to place and receive calls</string>
+    <string name="action_place_call">Place call</string>
+
+    <!-- Branded Descriptions -->
+    <string name="default_dialer_prompt_subtitle">Set %1$s as your default phone app to handle calls.</string>
+    <string name="settings_language_desc">Configure %1$s display language</string>
+    <string name="settings_open_dialpad_desc">Automatically raise the keypad when opening %1$s</string>
+    <string name="settings_feedback_subject">%1$s Feedback</string>
+    <string name="settings_import_backup_desc">Import a previously exported %1$s backup file</string>
+    <string name="spam_privacy_desc">All screening runs locally on your device. %1$s never uploads your contacts or call history, and logs redact phone numbers.</string>
+    <string name="ota_subtitle">Check, verify, download, and install %1$s releases in-app.</string>
+    <string name="ota_install_allowed">Allowed for %1$s</string>
+    <string name="contacts_profile_hint">Set up your Me profile in Android Contacts to share your contact card directly from %1$s.</string>
+    <string name="diagnostics_subject">%1$s Telecom Diagnostics (%2$s)</string>
+</resources>

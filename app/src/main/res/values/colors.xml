@@ -1,0 +1,18 @@
+<resources>
+    <!-- Restrained Vice City After Dark palette for Line -->
+    <color name="aura_midnight">#18101C</color>
+    <color name="aura_canvas">#201723</color>
+    <color name="aura_indigo">#261A29</color>
+    <color name="aura_cobalt">#2C2231</color>
+    <color name="aura_surface_secondary">#352839</color>
+    <color name="aura_azure">#B5A0E8</color>
+    <color name="aura_orchid">#D689B3</color>
+    <color name="aura_pink">#E99DBF</color>
+    <color name="aura_cyan">#E8AD91</color>
+    <color name="aura_aqua">#79CBB4</color>
+    <color name="aura_ice">#BDAABD</color>
+    <color name="aura_cloud">#F8EFF6</color>
+    <color name="aura_coral">#F47A88</color>
+    <color name="aura_semantic_green">#2B8F63</color>
+    <color name="aura_semantic_red">#D94356</color>
+</resources>

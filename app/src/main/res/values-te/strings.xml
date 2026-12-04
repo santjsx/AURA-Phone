@@ -1,0 +1,78 @@
+<resources>
+    <string name="app_name">Line</string>
+    <string name="call_notification_channel_name">యాక్టివ్ కాల్స్</string>
+    <string name="call_notification_channel_desc">కొనసాగుతున్న టెలిఫోన్ కాల్స్ నోటిఫికేషన్‌లు</string>
+    <string name="incoming_call_channel_name">ఇన్‌కమింగ్ కాల్స్</string>
+    <string name="incoming_call_channel_desc">ఇన్‌కమింగ్ కాల్స్ కోసం అత్యధిక ప్రాధాన్యత హెచ్చరికలు</string>
+    <string name="missed_call_channel_name">మిస్డ్ కాల్స్</string>
+    <string name="missed_call_channel_desc">మిస్డ్ కాల్స్ కోసం నోటిఫికేషన్‌లు</string>
+    <string name="reminders_channel_name">కాల్ రిమైండర్‌లు</string>
+    <string name="reminders_channel_desc">షెడ్యూల్ చేసిన కాల్ బ్యాక్‌ల కోసం నోటిఫికేషన్‌లు</string>
+    
+    <!-- Navigation Tabs -->
+    <string name="tab_recents">ఇటీవలి కాల్స్</string>
+    <string name="tab_favorites">ఇష్టమైనవి</string>
+    <string name="tab_contacts">పరిచయాలు</string>
+    <string name="tab_keypad">కీప్యాడ్</string>
+
+    <!-- Accessibility Labels -->
+    <string name="slide_to_answer">కాల్ స్వీకరించడానికి స్లైడ్ చేయండి</string>
+    <string name="action_answer">కాల్ స్వీకరించు</string>
+    <string name="action_decline">కాల్ తిరస్కరించు</string>
+    <string name="action_end_call">కాల్ ముగించు</string>
+    <string name="action_mute">మైక్రోఫోన్ మ్యూట్ చేయి</string>
+    <string name="action_unmute">మైక్రోఫోన్ అన్‌మ్యూట్ చేయి</string>
+    <string name="action_speaker">స్పీకర్ ఆన్ చేయి</string>
+    <string name="action_earpiece">ఇయర్‌పీస్ ఆన్ చేయి</string>
+    <string name="action_bluetooth">బ్లూటూత్ ఆడియో ఉపయోగించండి</string>
+    <string name="action_hold">కాల్ హోల్డ్ చేయి</string>
+    <string name="action_unhold">కాల్ పునఃప్రారంభించు</string>
+    <string name="action_keypad">కీప్యాడ్ తెరవండి</string>
+    <string name="action_back">వెనుకకు</string>
+    <string name="action_delete">అంకెను తొలగించు</string>
+    <string name="action_call">కాల్ చేయండి</string>
+    <string name="action_message">సందేశం</string>
+    <string name="action_block">బ్లాక్ చేయండి</string>
+    <string name="action_unblock">అన్‌బ్లాక్ చేయండి</string>
+    <string name="action_redial">రీడయల్</string>
+    <string name="action_done">పూర్తయింది</string>
+    
+    <!-- Call States -->
+    <string name="call_state_incoming">ఇన్‌కమింగ్ కాల్</string>
+    <string name="call_state_dialing">కాల్ చేస్తోంది…</string>
+    <string name="call_state_connecting">కనెక్ట్ అవుతోంది…</string>
+    <string name="call_state_active">కనెక్ట్ అయింది</string>
+    <string name="call_state_on_hold">హోల్డ్‌లో ఉంది</string>
+    <string name="call_state_disconnected">కాల్ ముగిసింది</string>
+    <string name="call_unknown_caller">తెలియని కాలర్</string>
+    <string name="call_private_number">ప్రైవేట్ నంబర్</string>
+    
+    <!-- Modules & Settings -->
+    <string name="settings_title">సెట్టింగ్‌లు</string>
+    <string name="settings_simple_mode">సరళ మోడ్</string>
+    <string name="settings_spam_shield">స్పామ్ షీల్డ్</string>
+    <string name="settings_poster_studio">కాంటాక్ట్ పోస్టర్ స్టూడియో</string>
+    <string name="settings_reminders">కాల్ బ్యాక్ రిమైండర్‌లు</string>
+    <string name="settings_tts">వాయిస్ కాలర్ ప్రకటన</string>
+
+    <!-- Onboarding / Permissions -->
+    <string name="onboarding_title">సంభాషణలో సరికొత్త అనుభవం.</string>
+    <string name="onboarding_subtitle">కాల్స్ నిర్వహించడానికి మరియు మాట్లాడటానికి Lineకు డిఫాల్ట్ ఫోన్ యాప్ అనుమతి అవసరం.</string>
+    <string name="btn_set_default">డిఫాల్ట్ ఫోన్‌గా సెట్ చేయండి</string>
+    <string name="btn_continue">కొనసాగించండి</string>
+    <string name="status_default_granted">Line మీ డిఫాల్ట్ ఫోన్ యాప్</string>
+    <string name="status_default_required">కాల్స్ చేయడానికి మరియు స్వీకరించడానికి డిఫాల్ట్ ఫోన్ అనుమతి అవసరం</string>
+    <string name="action_place_call">కాల్ చేయండి</string>
+
+    <!-- Branded Descriptions -->
+    <string name="default_dialer_prompt_subtitle">కాల్స్ నిర్వహించడానికి %1$sను మీ డిఫాల్ట్ ఫోన్ యాప్‌గా సెట్ చేయండి.</string>
+    <string name="settings_language_desc">%1$s ప్రదర్శన భాషను ఎంచుకోండి</string>
+    <string name="settings_open_dialpad_desc">%1$s తెరిచినప్పుడు డయల్‌ప్యాడ్‌ను ఆటోమేటిక్‌గా చూపించు</string>
+    <string name="settings_feedback_subject">%1$s ఫీడ్‌బ్యాక్</string>
+    <string name="settings_import_backup_desc">ముందుగా ఎగుమతి చేసిన %1$s బ్యాకప్ ఫైల్‌ను దిగుమతి చేయండి</string>
+    <string name="spam_privacy_desc">అన్ని స్క్రీనింగ్‌లు మీ పరికరంలోనే నడుస్తాయి. %1$s మీ కాంటాక్ట్‌లు లేదా కాల్ హిస్టరీని ఎప్పుడూ అప్‌లోడ్ చేయదు మరియు లాగ్‌లలో నంబర్లు దాచబడతాయి.</string>
+    <string name="ota_subtitle">యాప్‌లోనే %1$s విడుదలలను తనిఖీ చేసి, ధృవీకరించి, డౌన్‌లోడ్ చేసి ఇన్‌స్టాల్ చేయండి.</string>
+    <string name="ota_install_allowed">%1$sకు అనుమతించబడింది</string>
+    <string name="contacts_profile_hint">%1$s నుండి నేరుగా మీ కాంటాక్ట్ కార్డ్‌ను షేర్ చేయడానికి Android Contactsలో మీ Me ప్రొఫైల్‌ను సెట్ చేయండి.</string>
+    <string name="diagnostics_subject">%1$s టెలికాం డయాగ్నోస్టిక్స్ (%2$s)</string>
+</resources>

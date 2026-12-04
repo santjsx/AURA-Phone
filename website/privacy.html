@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#151019" />
+  <title>Privacy — Line</title>
+  <meta name="description" content="How Line handles permissions, local call screening, contact posters, and update checks." />
+  <link rel="canonical" href="https://get-line.pages.dev/privacy.html" />
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/logo.png" alt="" width="28" height="28" />
+        <span>Line</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a class="nav-link" href="https://github.com/santjsx/Line" rel="noopener">GitHub</a>
+        <a class="nav-download" href="index.html#download">Download</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap prose-page">
+    <h1>Privacy &amp; Permissions</h1>
+    <p>Line is a native Android dialer built directly on system telephony and contacts providers without user accounts or third-party analytics.</p>
+
+    <h2>Device Data</h2>
+    <ul>
+      <li><strong>Call history and contacts</strong> are read from Android's <code>CallLog.Calls</code> and <code>ContactsContract</code> providers after you grant runtime permissions. They remain on your device.</li>
+      <li><strong>Contact posters, preferences, reminders, and blocklists</strong> are stored locally on your device. System blocklist changes sync only with Android's <code>BlockedNumberContract</code> when supported by the system.</li>
+      <li><strong>On-device call screening</strong> runs locally using trusted contacts, blocklists, and local rules. No external spam lookup service is enabled by default.</li>
+    </ul>
+
+    <h2>Network Activity</h2>
+    <p>When enabled, Line checks <code>api.github.com/repos/santjsx/Line/releases/latest</code> over HTTPS and downloads verified APK updates from GitHub Releases. No call logs, phone numbers, or contact details are included in update requests.</p>
+
+    <h2>Licensing</h2>
+    <p>Line builds cleanly with third-party open-source components documented in <a href="https://github.com/santjsx/Line/blob/master/THIRD_PARTY_NOTICES.md" rel="noopener">THIRD_PARTY_NOTICES.md</a>.</p>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-left">
+        <span>Line</span>
+        <span>&copy; 2026 santjsx</span>
+      </div>
+      <nav class="footer-nav" aria-label="Footer navigation">
+        <a href="index.html">Home</a>
+        <a href="https://github.com/santjsx/Line" rel="noopener">GitHub</a>
+        <a href="https://github.com/santjsx/Line/blob/master/THIRD_PARTY_NOTICES.md" rel="noopener">Notices</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

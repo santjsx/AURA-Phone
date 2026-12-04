@@ -1,0 +1,42 @@
+# IDE & Gradle build artifacts
+*.iml
+.gradle/
+.kotlin/
+.idea/
+/build
+build/
+app/build/
+app/release/
+/captures
+.externalNativeBuild/
+.cxx/
+
+# Local machine & signing credentials
+local.properties
+/local.properties
+*.jks
+*.keystore
+*.p12
+.env
+.env.*
+
+# Build outputs
+*.apk
+*.aab
+*.apks
+
+# OS & temporary development artifacts
+.DS_Store
+Thumbs.db
+scratch/
+*.log
+*.hprof
+temp_*
+tmp_*
+
+# Local AI agent instructions
+/AGENTS.md
+
+# Local website / Wrangler artifacts
+website/node_modules/
+.wrangler/

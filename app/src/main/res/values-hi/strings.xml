@@ -1,0 +1,78 @@
+<resources>
+    <string name="app_name">Line</string>
+    <string name="call_notification_channel_name">सक्रिय कॉल</string>
+    <string name="call_notification_channel_desc">चालू टेलीफोन कॉल के लिए सूचनाएं</string>
+    <string name="incoming_call_channel_name">इनकमिंग कॉल</string>
+    <string name="incoming_call_channel_desc">इनकमिंग कॉल के लिए उच्च प्राथमिकता अलर्ट</string>
+    <string name="missed_call_channel_name">मिस्ड कॉल</string>
+    <string name="missed_call_channel_desc">मिस्ड इनकमिंग कॉल के लिए सूचनाएं</string>
+    <string name="reminders_channel_name">कॉल रिमाइंडर्स</string>
+    <string name="reminders_channel_desc">निर्धारित कॉल बैक के लिए सूचनाएं</string>
+    
+    <!-- Navigation Tabs -->
+    <string name="tab_recents">हालिया कॉल</string>
+    <string name="tab_favorites">पसंदीदा</string>
+    <string name="tab_contacts">संपर्क</string>
+    <string name="tab_keypad">कीपैड</string>
+
+    <!-- Accessibility Labels -->
+    <string name="slide_to_answer">उठाने के लिए स्लाइड करें</string>
+    <string name="action_answer">कॉल उठाएं</string>
+    <string name="action_decline">कॉल काटें</string>
+    <string name="action_end_call">कॉल समाप्त करें</string>
+    <string name="action_mute">माइक म्यूट करें</string>
+    <string name="action_unmute">माइक अनम्यूट करें</string>
+    <string name="action_speaker">स्पीकर चालू करें</string>
+    <string name="action_earpiece">इयरपीस चालू करें</string>
+    <string name="action_bluetooth">ब्लूटूथ ऑडियो उपयोग करें</string>
+    <string name="action_hold">कॉल होल्ड करें</string>
+    <string name="action_unhold">कॉल जारी रखें</string>
+    <string name="action_keypad">कीपैड खोलें</string>
+    <string name="action_back">पीछे</string>
+    <string name="action_delete">अंक हटाएं</string>
+    <string name="action_call">कॉल करें</string>
+    <string name="action_message">संदेश</string>
+    <string name="action_block">ब्लॉक करें</string>
+    <string name="action_unblock">अनब्लॉक करें</string>
+    <string name="action_redial">रीडायल</string>
+    <string name="action_done">पूर्ण</string>
+    
+    <!-- Call States -->
+    <string name="call_state_incoming">इनकमिंग कॉल</string>
+    <string name="call_state_dialing">कॉल कर रहे हैं…</string>
+    <string name="call_state_connecting">कनेक्ट हो रहा है…</string>
+    <string name="call_state_active">कनेक्टेड</string>
+    <string name="call_state_on_hold">होल्ड पर है</string>
+    <string name="call_state_disconnected">कॉल समाप्त</string>
+    <string name="call_unknown_caller">अज्ञात कॉलर</string>
+    <string name="call_private_number">निजी नंबर</string>
+    
+    <!-- Modules & Settings -->
+    <string name="settings_title">सेटिंग्स</string>
+    <string name="settings_simple_mode">सरल मोड</string>
+    <string name="settings_spam_shield">स्पैम शील्ड</string>
+    <string name="settings_poster_studio">कॉन्टैक्ट पोस्टर स्टूडियो</string>
+    <string name="settings_reminders">कॉल बैक रिमाइंडर्स</string>
+    <string name="settings_tts">वॉयस कॉलर घोषणा</string>
+
+    <!-- Onboarding / Permissions -->
+    <string name="onboarding_title">बातचीत का नया अनुभव।</string>
+    <string name="onboarding_subtitle">कॉल उठाने और ऑडियो प्रबंधित करने के लिए Line को डिफ़ॉल्ट फ़ोन ऐप अनुमति की आवश्यकता है।</string>
+    <string name="btn_set_default">डिफ़ॉल्ट फ़ोन सेट करें</string>
+    <string name="btn_continue">जारी रखें</string>
+    <string name="status_default_granted">Line आपका डिफ़ॉल्ट फ़ोन ऐप है</string>
+    <string name="status_default_required">कॉल करने और प्राप्त करने के लिए डिफ़ॉल्ट फ़ोन अनुमति आवश्यक है</string>
+    <string name="action_place_call">कॉल करें</string>
+
+    <!-- Branded Descriptions -->
+    <string name="default_dialer_prompt_subtitle">कॉल संभालने के लिए %1$s को अपना डिफ़ॉल्ट फ़ोन ऐप सेट करें।</string>
+    <string name="settings_language_desc">%1$s की प्रदर्शन भाषा चुनें</string>
+    <string name="settings_open_dialpad_desc">%1$s खोलने पर डायलपैड स्वतः दिखाएँ</string>
+    <string name="settings_feedback_subject">%1$s फ़ीडबैक</string>
+    <string name="settings_import_backup_desc">पहले से निर्यात की गई %1$s बैकअप फ़ाइल आयात करें</string>
+    <string name="spam_privacy_desc">सभी स्क्रीनिंग आपके डिवाइस पर ही होती है। %1$s कभी आपके संपर्क या कॉल इतिहास अपलोड नहीं करता, और लॉग में फ़ोन नंबर छिपाए जाते हैं।</string>
+    <string name="ota_subtitle">ऐप के भीतर %1$s रिलीज़ जाँचें, सत्यापित करें, डाउनलोड करें और इंस्टॉल करें।</string>
+    <string name="ota_install_allowed">%1$s के लिए अनुमत</string>
+    <string name="contacts_profile_hint">%1$s से सीधे अपना कॉन्टैक्ट कार्ड साझा करने के लिए Android Contacts में अपनी Me प्रोफ़ाइल सेट करें।</string>
+    <string name="diagnostics_subject">%1$s टेलीकॉम डायग्नोस्टिक्स (%2$s)</string>
+</resources>
