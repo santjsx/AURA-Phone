@@ -58,7 +58,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -69,6 +68,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -127,7 +127,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.Collator
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -139,7 +138,7 @@ fun ContactsScreen(
     onCustomizePoster: (ContactItem) -> Unit,
     modifier: Modifier = Modifier,
     preloadedContacts: List<ContactItem>? = null,
-    simAccounts: List<SimAccount> = emptyList(),
+    simAccounts: List<SimAccount>? = null,
     callExtrasRepository: CallExtrasRepository? = null,
     useDotMatrixAvatars: Boolean = true,
     hasContactsPermission: Boolean = true,
@@ -151,7 +150,11 @@ fun ContactsScreen(
     onOpenSettings: () -> Unit = {},
     onOpenHelpFeedback: () -> Unit = {},
     onEditBeforeCall: (String) -> Unit = {},
-    onOpenContactEditor: ((com.aura.phone.core.contacts.EditableContactDraft) -> Unit)? = null
+    onOpenContactEditor: ((com.aura.phone.core.contacts.EditableContactDraft) -> Unit)? = null,
+    directory: ContactDirectory? = null,
+    preloadedMyProfile: MyProfileCard? = null,
+    hasPreloadedMyProfile: Boolean = false,
+    preloadedBlockedKeys: Set<String>? = null
 ) {
     val palette = LocalAuraPalette.current
     val scope = rememberCoroutineScope()
@@ -160,7 +163,7 @@ fun ContactsScreen(
     val app = context.applicationContext as AuraApplication
     val spamRepo = app.spamShieldRepository
     val availableSims = remember(simAccounts) {
-        if (simAccounts.isNotEmpty()) simAccounts else app.telecomController.getAvailablePhoneAccounts()
+        simAccounts ?: app.telecomController.getAvailablePhoneAccounts()
     }
 
     var selectedContactForDetail by remember { mutableStateOf<ContactItem?>(null) }
@@ -250,58 +253,48 @@ fun ContactsScreen(
         }
     }
 
-    val contacts by if (preloadedContacts != null) {
-        remember(preloadedContacts) { mutableStateOf(preloadedContacts) }
-    } else {
-        remember(contactsRepository) { contactsRepository.getContacts() }.collectAsState(initial = emptyList())
-    }
-    var myProfile by remember { mutableStateOf<MyProfileCard?>(null) }
-    var contactGroups by remember { mutableStateOf<List<ContactGroupItem>>(emptyList()) }
-    LaunchedEffect(contactsRepository, hasContactsPermission) {
-        if (hasContactsPermission) {
-            myProfile = contactsRepository.getMyProfile()
-            contactGroups = contactsRepository.getContactGroups()
-        } else {
-            myProfile = null
-            contactGroups = emptyList()
+    val currentDirectory = when {
+        !hasContactsPermission -> ContactDirectory.Empty
+        directory != null -> directory
+        else -> {
+            val contacts = preloadedContacts ?: remember(contactsRepository) {
+                contactsRepository.getContacts()
+            }.collectAsState(initial = emptyList()).value
+            var fallbackDirectory by remember { mutableStateOf(ContactDirectory.Empty) }
+            LaunchedEffect(contacts) {
+                fallbackDirectory = withContext(Dispatchers.Default) { ContactDirectory(sortDirectoryContacts(contacts)) }
+            }
+            fallbackDirectory
         }
     }
+    val sortedContacts = currentDirectory.contacts
+    var queriedMyProfile by remember { mutableStateOf<MyProfileCard?>(null) }
+    LaunchedEffect(contactsRepository, hasContactsPermission, hasPreloadedMyProfile) {
+        if (hasPreloadedMyProfile) return@LaunchedEffect
+        queriedMyProfile = if (hasContactsPermission) contactsRepository.getMyProfile() else null
+    }
+    val myProfile = if (hasPreloadedMyProfile) preloadedMyProfile else queriedMyProfile
     val notesMap by (callExtrasRepository?.notes?.collectAsState(initial = emptyMap())
         ?: remember { mutableStateOf(emptyMap()) })
-    val blockedNumbers by spamRepo.getBlockedNumbers().collectAsState(initial = emptyList())
-    val blockedCanonicalSet = remember(blockedNumbers) {
-        blockedNumbers.mapNotNull { item ->
-            item.canonicalKey.ifBlank {
-                PhoneNumberNormalizer.normalize(item.number).canonicalKey
-            }.takeIf { it.isNotBlank() }
-        }.toSet()
+    val blockedCanonicalSet = preloadedBlockedKeys ?: run {
+        val blockedNumbers by spamRepo.getBlockedNumbers().collectAsState(initial = emptyList())
+        remember(blockedNumbers) {
+            blockedNumbers.mapNotNull { item ->
+                item.canonicalKey.ifBlank {
+                    PhoneNumberNormalizer.normalize(item.number).canonicalKey
+                }.takeIf { it.isNotBlank() }
+            }.toSet()
+        }
     }
 
-    var sortedContacts by remember { mutableStateOf(contacts) }
-    LaunchedEffect(contacts) {
+    LaunchedEffect(sortedContacts) {
         if (optimisticStarOverrides.isNotEmpty()) {
             val remaining = optimisticStarOverrides.filter { (id, wanted) ->
-                val actual = contacts.firstOrNull { it.id == id }?.isStarred
+                val actual = sortedContacts.firstOrNull { it.id == id }?.isStarred
                 actual != null && actual != wanted
             }
             if (remaining.size != optimisticStarOverrides.size) {
                 optimisticStarOverrides = remaining
-            }
-        }
-        sortedContacts = if (contacts.size <= 1) {
-            contacts
-        } else {
-            withContext(Dispatchers.Default) {
-                val collator = Collator.getInstance(Locale.getDefault()).apply { strength = Collator.PRIMARY }
-                contacts.sortedWith { a, b ->
-                    val aUnnamed = a.displayName == "Unnamed"
-                    val bUnnamed = b.displayName == "Unnamed"
-                    when {
-                        aUnnamed && !bUnnamed -> 1
-                        !aUnnamed && bUnnamed -> -1
-                        else -> collator.compare(a.displayName, b.displayName)
-                    }
-                }
             }
         }
     }
@@ -316,21 +309,12 @@ fun ContactsScreen(
         }
     }
 
-    val starredContacts = remember(effectiveSortedContacts) {
-        effectiveSortedContacts
-            .filter { it.isStarred }
-            .distinctBy { "${it.id}_${it.lookupKey}" }
+    val starredContacts = remember(currentDirectory, effectiveSortedContacts) {
+        if (effectiveSortedContacts === sortedContacts) currentDirectory.favorites
+        else effectiveSortedContacts.filter { it.isStarred }.distinctBy { it.id to it.lookupKey }
     }
     val hasFavoritesSection = hasContactsPermission && sortedContacts.isNotEmpty()
-
-    val sectionIndex = remember(sortedContacts, starredContacts.size, hasFavoritesSection) {
-        ContactsSectionIndex.build(
-            sortedContacts = sortedContacts,
-            starredCount = starredContacts.size,
-            leadingItemCount = 3,
-            favoritesItemCount = if (hasFavoritesSection) 2 else 0
-        )
-    }
+    val sectionIndex = currentDirectory.sections
     val sectionedContacts = sectionIndex.sections
     val hasFastScrollRail = hasContactsPermission && sortedContacts.isNotEmpty() && sectionIndex.railLabels.isNotEmpty()
 
@@ -1012,6 +996,10 @@ fun ContactsScreen(
 
     // My Groups Modal Sheet
     if (showGroupsSheet) {
+        var contactGroups by remember { mutableStateOf<List<ContactGroupItem>>(emptyList()) }
+        LaunchedEffect(contactsRepository, hasContactsPermission) {
+            contactGroups = if (hasContactsPermission) contactsRepository.getContactGroups() else emptyList()
+        }
         ModalBottomSheet(
             onDismissRequest = { showGroupsSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -2160,131 +2148,146 @@ private fun ContactsAlphabetFastScrollBar(
     }
 
     val activeHighlight = if (isDragging) activeIndicatorLabel ?: activeVisibleSection else activeVisibleSection
+    val desiredHeight = (railLabels.size * 17).dp
+    val minContainerPx = with(density) { 120.dp.roundToPx() }
+    val fallbackMaxPx = with(density) { 520.dp.roundToPx() }
+    val desiredPx = with(density) { desiredHeight.roundToPx() }
 
-    BoxWithConstraints(modifier = modifier) {
-        val desiredHeight = (railLabels.size * 17).dp
-        val effectiveMaxHeight = if (maxHeight > 120.dp) maxHeight else 520.dp
-        val railHeightDp = desiredHeight.coerceAtMost(effectiveMaxHeight)
-
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .height(railHeightDp),
-            contentAlignment = Alignment.CenterEnd
-        ) {
-            if (showIndicator && activeIndicatorLabel != null) {
-                val bubbleSizePx = with(density) { 46.dp.roundToPx() }
-                val xOffsetPx = with(density) { (-52).dp.roundToPx() }
-                val clampedY = if (railHeightPx > bubbleSizePx) {
-                    (activePointerY - bubbleSizePx / 2f).roundToInt().coerceIn(0, railHeightPx - bubbleSizePx)
-                } else 0
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset { IntOffset(xOffsetPx, clampedY) }
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(palette.elevatedSurface.copy(alpha = 0.96f))
-                        .testTag("contacts_fast_scroll_indicator"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = activeIndicatorLabel.orEmpty(),
-                        fontFamily = EditorialSerifFamily,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = palette.characterPink,
-                        maxLines = 1
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .width(24.dp)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (isDragging) palette.primarySurface.copy(alpha = 0.72f) else Color.Transparent)
-                    .padding(vertical = 4.dp)
-                    .onSizeChanged { railHeightPx = it.height }
-                    .semantics {
-                        contentDescription = "Alphabet fast scroll bar"
-                        activeHighlight?.let { stateDescription = it }
-                    }
-                    .testTag("contacts_fast_scroll_rail")
-                    .pointerInput(sectionIndex) {
-                        var lastSectionTriggered: String? = null
-                        fun dispatchTouchAt(y: Float) {
-                            val height = railHeightPx
-                            if (height <= 0 || railLabels.isEmpty()) return
-                            val fraction = (y / height.toFloat()).coerceIn(0f, 0.9999f)
-                            val slot = (fraction * railLabels.size).toInt().coerceIn(0, railLabels.lastIndex)
-                            val rawLabel = railLabels[slot]
-                            activePointerY = y.coerceIn(0f, height.toFloat())
-                            val resolvedSection = sectionIndex.resolvedSectionForRailLabel(rawLabel)
-                            activeIndicatorLabel = resolvedSection ?: rawLabel
-                            val targetIdx = sectionIndex.targetItemIndexForRailLabel(rawLabel)
-                            if (targetIdx != null) {
-                                scrollChannel.trySend(targetIdx)
-                            }
-                            if (resolvedSection != null && resolvedSection != lastSectionTriggered) {
-                                lastSectionTriggered = resolvedSection
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
-                        }
-
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            down.consume()
-                            isDragging = true
-                            showIndicator = true
-                            lastSectionTriggered = null
-                            try {
-                                dispatchTouchAt(down.position.y)
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
-                                    if (change == null || !change.pressed) {
-                                        change?.consume()
-                                        break
-                                    }
-                                    change.consume()
-                                    dispatchTouchAt(change.position.y)
-                                }
-                            } finally {
-                                isDragging = false
-                            }
-                        }
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally
+    Layout(
+        modifier = modifier,
+        content = {
+            Box(
+                modifier = Modifier.fillMaxHeight(),
+                contentAlignment = Alignment.CenterEnd
             ) {
-                railLabels.forEach { label ->
-                    val isPopulated = sectionIndex.sectionStartIndices.containsKey(label)
-                    val isSelected = activeHighlight == label
+                if (showIndicator && activeIndicatorLabel != null) {
+                    val bubbleSizePx = with(density) { 46.dp.roundToPx() }
+                    val xOffsetPx = with(density) { (-52).dp.roundToPx() }
+                    val clampedY = if (railHeightPx > bubbleSizePx) {
+                        (activePointerY - bubbleSizePx / 2f).roundToInt().coerceIn(0, railHeightPx - bubbleSizePx)
+                    } else 0
+
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .testTag("contacts_fast_scroll_item_$label"),
+                            .align(Alignment.TopEnd)
+                            .offset { IntOffset(xOffsetPx, clampedY) }
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(palette.elevatedSurface.copy(alpha = 0.96f))
+                            .testTag("contacts_fast_scroll_indicator"),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = label,
-                            fontFamily = NeutralSansFamily,
-                            fontSize = if (isSelected) 11.sp else 9.5.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = when {
-                                isSelected -> palette.characterPink
-                                isPopulated -> palette.tertiaryText
-                                else -> palette.tertiaryText.copy(alpha = 0.35f)
-                            },
-                            textAlign = TextAlign.Center,
+                            text = activeIndicatorLabel.orEmpty(),
+                            fontFamily = EditorialSerifFamily,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.characterPink,
                             maxLines = 1
                         )
                     }
                 }
+
+                Column(
+                    modifier = Modifier
+                        .width(24.dp)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isDragging) palette.primarySurface.copy(alpha = 0.72f) else Color.Transparent)
+                        .padding(vertical = 4.dp)
+                        .onSizeChanged { railHeightPx = it.height }
+                        .semantics {
+                            contentDescription = "Alphabet fast scroll bar"
+                            activeHighlight?.let { stateDescription = it }
+                        }
+                        .testTag("contacts_fast_scroll_rail")
+                        .pointerInput(sectionIndex) {
+                            var lastSectionTriggered: String? = null
+                            fun dispatchTouchAt(y: Float) {
+                                val height = railHeightPx
+                                if (height <= 0 || railLabels.isEmpty()) return
+                                val fraction = (y / height.toFloat()).coerceIn(0f, 0.9999f)
+                                val slot = (fraction * railLabels.size).toInt().coerceIn(0, railLabels.lastIndex)
+                                val rawLabel = railLabels[slot]
+                                activePointerY = y.coerceIn(0f, height.toFloat())
+                                val resolvedSection = sectionIndex.resolvedSectionForRailLabel(rawLabel)
+                                activeIndicatorLabel = resolvedSection ?: rawLabel
+                                val targetIdx = sectionIndex.targetItemIndexForRailLabel(rawLabel)
+                                if (targetIdx != null) {
+                                    scrollChannel.trySend(targetIdx)
+                                }
+                                if (resolvedSection != null && resolvedSection != lastSectionTriggered) {
+                                    lastSectionTriggered = resolvedSection
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                down.consume()
+                                isDragging = true
+                                showIndicator = true
+                                lastSectionTriggered = null
+                                try {
+                                    dispatchTouchAt(down.position.y)
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                        if (change == null || !change.pressed) {
+                                            change?.consume()
+                                            break
+                                        }
+                                        change.consume()
+                                        dispatchTouchAt(change.position.y)
+                                    }
+                                } finally {
+                                    isDragging = false
+                                }
+                            }
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    railLabels.forEach { label ->
+                        val isPopulated = sectionIndex.sectionStartIndices.containsKey(label)
+                        val isSelected = activeHighlight == label
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .testTag("contacts_fast_scroll_item_$label"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontFamily = NeutralSansFamily,
+                                fontSize = if (isSelected) 11.sp else 9.5.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = when {
+                                    isSelected -> palette.characterPink
+                                    isPopulated -> palette.tertiaryText
+                                    else -> palette.tertiaryText.copy(alpha = 0.35f)
+                                },
+                                textAlign = TextAlign.Center,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
             }
+        }
+    ) { measurables, constraints ->
+        val maxH = if (constraints.hasBoundedHeight && constraints.maxHeight > minContainerPx) {
+            constraints.maxHeight
+        } else {
+            fallbackMaxPx
+        }
+        val railH = desiredPx.coerceAtMost(maxH)
+        val placeable = measurables.first().measure(
+            constraints.copy(minHeight = railH, maxHeight = railH)
+        )
+        layout(placeable.width, maxH.coerceAtLeast(railH)) {
+            val y = ((maxH - railH) / 2).coerceAtLeast(0)
+            placeable.placeRelative(0, y)
         }
     }
 }

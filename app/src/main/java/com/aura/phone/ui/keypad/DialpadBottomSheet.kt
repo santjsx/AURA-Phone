@@ -2,6 +2,7 @@
 
 package com.aura.phone.ui.keypad
 
+import android.content.ClipboardManager
 import android.content.Intent
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -26,6 +27,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +46,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -59,6 +62,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,9 +70,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -220,7 +224,11 @@ fun DialpadBottomSheetOverlay(
     var searchState by remember { mutableStateOf<DialpadSearchState>(DialpadSearchState.Idle) }
     var latestSearchSeq by remember { mutableIntStateOf(0) }
 
+    // Pasted secret codes require an explicit tap on Call, including after recreation.
+    var pastedSecretCode by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(dialedNumber, visible) {
+        if (dialedNumber == pastedSecretCode) return@LaunchedEffect
+        pastedSecretCode = null
         if (visible && dialedNumber.isNotEmpty() && SpecialCodeDispatcher.classify(dialedNumber) == SpecialCodeType.SECRET_CODE) {
             onSecretCodeDetected?.invoke(dialedNumber)
         }
@@ -262,9 +270,10 @@ fun DialpadBottomSheetOverlay(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isCompactScreen = maxHeight < 640.dp || maxWidth > maxHeight
-        val keyHeight = if (isCompactScreen) 50.dp else 62.dp
+        val density = LocalDensity.current
+        val keyHeight = maxOf(if (isCompactScreen) 50.dp else 62.dp, with(density) { 48.sp.toDp() })
         val suggestionsHeight = if (isCompactScreen) 46.dp else 52.dp
-        val numberDisplayHeight = if (isCompactScreen) 44.dp else 52.dp
+        val numberDisplayHeight = maxOf(48.dp, with(density) { 38.sp.toDp() })
 
         // Dimming Scrim
         AnimatedVisibility(
@@ -311,6 +320,7 @@ fun DialpadBottomSheetOverlay(
                 label = "DialpadDragSpring"
             )
 
+            val sheetScroll = rememberScrollState()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -335,32 +345,34 @@ fun DialpadBottomSheetOverlay(
                         )
                     }
                     .navigationBarsPadding()
+                    .verticalScroll(sheetScroll, enabled = sheetScroll.maxValue > 0)
                     .padding(horizontal = 16.dp)
-                    .padding(top = 8.dp, bottom = 12.dp),
+                    .padding(top = 10.dp, bottom = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // Drag Handle
                 Box(
                     modifier = Modifier
+                        .testTag("dialpad_handle")
                         .width(32.dp)
                         .height(3.5.dp)
                         .clip(CircleShape)
                         .background(palette.tertiaryText.copy(alpha = 0.55f))
                 )
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 // Optional Dual-SIM bar (independent of dialedNumber so typing 1st digit never shifts layout)
                 if (simAccounts.size > 1) {
                     var showSimDefaultMenu by remember { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
-                            .height(34.dp)
                             .padding(bottom = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
                             modifier = Modifier
+                                .testTag("dialpad_sim_selector")
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(palette.primarySurface)
                                 .border(0.5.dp, palette.subtleOutline, RoundedCornerShape(12.dp))
@@ -475,8 +487,49 @@ fun DialpadBottomSheetOverlay(
                         .trackLayoutStability("dialpad_number_region", stateLabel = "len=${dialedNumber.length}"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Balanced left slot matching delete button width so number stays dead-center
-                    Spacer(modifier = Modifier.size(48.dp))
+                    val pasteLabel = stringResource(
+                        if (dialedNumber.isEmpty()) R.string.keypad_paste else R.string.keypad_replace
+                    )
+                    val pasteDescription = stringResource(
+                        if (dialedNumber.isEmpty()) R.string.keypad_paste else R.string.keypad_replace_from_clipboard
+                    )
+                    fun pasteNumber() {
+                        val target = try {
+                            val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
+                            if (clip?.itemCount == 1 && clip.description.hasMimeType("text/*")) {
+                                val item = clip.getItemAt(0)
+                                if (item.uri == null && item.intent == null) parsePastedDialString(item.text) else null
+                            } else null
+                        } catch (_: RuntimeException) {
+                            null
+                        }
+                        if (target == null) {
+                            Toast.makeText(context, R.string.keypad_paste_invalid, Toast.LENGTH_SHORT).show()
+                        } else {
+                            if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            pastedSecretCode = target.takeIf { SpecialCodeDispatcher.classify(it) == SpecialCodeType.SECRET_CODE }
+                            onDialedNumberChange(target)
+                        }
+                    }
+                    val editSlotWidth = maxOf(60.dp, with(density) { 56.sp.toDp() })
+                    Box(
+                        modifier = Modifier.width(editSlotWidth).fillMaxHeight()
+                            .testTag("dialpad_paste_button")
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = ::pasteNumber)
+                            .semantics { contentDescription = pasteDescription },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = pasteLabel,
+                            fontFamily = NeutralSansFamily,
+                            fontSize = 13.sp,
+                            color = palette.secondaryText,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
 
                     Box(
                         modifier = Modifier
@@ -518,7 +571,7 @@ fun DialpadBottomSheetOverlay(
                     val hasInput = dialedNumber.isNotEmpty()
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
+                            .width(editSlotWidth).fillMaxHeight()
                             .testTag("dialpad_delete_button")
                             .then(
                                 if (hasInput) {
@@ -653,65 +706,42 @@ fun DialpadBottomSheetOverlay(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // REGION C — Cohesive "Sunset Grid" 3x4 Architectural Keypad Matrix
-                val gridShape = RoundedCornerShape(18.dp)
-                val gridHairline = palette.subtleOutline.copy(alpha = 0.55f)
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(gridShape)
-                        .background(palette.primarySurface)
-                        .border(0.5.dp, palette.subtleOutline, gridShape)
-                        .testTag("dialpad_keypad_grid")
+                    modifier = Modifier.fillMaxWidth().testTag("dialpad_keypad_grid"),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    DIALPAD_KEYS.forEachIndexed { rowIndex, row ->
-                        if (rowIndex > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(0.5.dp)
-                                    .background(gridHairline)
-                            )
-                        }
+                    DIALPAD_KEYS.forEach { row ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(keyHeight),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            row.forEachIndexed { colIndex, key ->
-                                if (colIndex > 0) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(0.5.dp)
-                                            .fillMaxHeight()
-                                            .background(gridHairline)
-                                    )
-                                }
+                            row.forEach { key ->
                                 val speedSlot = speedDialSlots[key.digit]
                                 val keyTag = when (key.digit) {
                                     '*' -> "dialpad_key_star"
                                     '#' -> "dialpad_key_hash"
                                     else -> "dialpad_key_${key.digit}"
                                 }
-                                SunsetGridDialpadKey(
+                                SunsetTypeDialpadKey(
                                     key = key,
                                     speedDialHint = speedSlot?.displayName,
                                     hideLetters = hideDialpadLetters,
                                     onTap = {
                                         playKeyTone(key.digit)
                                         if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        if (dialedNumber.length < 32) {
+                                        if (dialedNumber.length < MAX_KEYPAD_LENGTH) {
                                             onDialedNumberChange(dialedNumber + key.digit)
                                         }
                                     },
                                     onLongPress = {
                                         if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         when (key.digit) {
-                                            '0' -> if (dialedNumber.length < 32) onDialedNumberChange(dialedNumber + '+')
+                                            '0' -> if (dialedNumber.length < MAX_KEYPAD_LENGTH) onDialedNumberChange(dialedNumber + '+')
                                             '1' -> onPlaceCall("voicemail", selectedSim)
-                                            '*' -> if (dialedNumber.length < 32) onDialedNumberChange(dialedNumber + ',')
-                                            '#' -> if (dialedNumber.length < 32) onDialedNumberChange(dialedNumber + ';')
+                                            '*' -> if (dialedNumber.length < MAX_KEYPAD_LENGTH) onDialedNumberChange(dialedNumber + ',')
+                                            '#' -> if (dialedNumber.length < MAX_KEYPAD_LENGTH) onDialedNumberChange(dialedNumber + ';')
                                             in '2'..'9' -> {
                                                 if (speedSlot != null) {
                                                     onPlaceCall(speedSlot.number, selectedSim)
@@ -739,12 +769,11 @@ fun DialpadBottomSheetOverlay(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // REGION D — Anchored Bottom Action Bar: Dialpad Toggle | Call | Add Contact
-                val utilityButtonShape = RoundedCornerShape(14.dp)
                 val callButtonShape = RoundedCornerShape(16.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .height(maxOf(64.dp, with(density) { 24.sp.toDp() }))
                         .testTag("dialpad_bottom_bar"),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -756,9 +785,7 @@ fun DialpadBottomSheetOverlay(
                             .size(52.dp)
                             .testTag("dialpad_hide_button")
                             .tactilePressScale(dismissInteraction, reducedMotion, pressedScale = 0.96f, durationMs = 85)
-                            .clip(utilityButtonShape)
-                            .background(palette.primarySurface)
-                            .border(0.5.dp, palette.subtleOutline, utilityButtonShape)
+                            .clip(CircleShape)
                             .clickable(
                                 interactionSource = dismissInteraction,
                                 indication = null,
@@ -774,19 +801,21 @@ fun DialpadBottomSheetOverlay(
                     }
 
                     // Center Green Call Button (solid crisp typography, constant geometry)
-                    val canCall = dialedNumber.isNotBlank() && !isCallPending
+                    val hasDialedNumber = dialedNumber.isNotBlank()
+                    val canCall = hasDialedNumber && !isCallPending
                     val callDesc = stringResource(R.string.action_place_call)
                     val callLabel = stringResource(R.string.action_call)
                     val callInteraction = remember { MutableInteractionSource() }
                     val callBg by animateColorAsState(
-                        targetValue = if (dialedNumber.isNotBlank()) palette.callGreen else palette.callGreen.copy(alpha = 0.48f),
+                        targetValue = if (hasDialedNumber) palette.callGreen else palette.primarySurface,
                         animationSpec = tween(if (reducedMotion) 1 else 160),
                         label = "DialpadCallBg"
                     )
+                    val callContentTint = if (hasDialedNumber) Color.White else palette.tertiaryText
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(52.dp)
+                            .fillMaxHeight()
                             .testTag("dialpad_call_button")
                             .trackLayoutStability("dialpad_call_button", stateLabel = "canCall=$canCall")
                             .tactilePressScale(callInteraction, reducedMotion, pressedScale = 0.97f, durationMs = 85)
@@ -822,7 +851,7 @@ fun DialpadBottomSheetOverlay(
                                 LineIcon(
                                     iconRes = R.drawable.ic_line_call_filled,
                                     contentDescription = null,
-                                    tint = Color.White.copy(alpha = if (canCall) 1f else 0.74f),
+                                    tint = callContentTint,
                                     modifier = Modifier.size(19.dp)
                                 )
                             }
@@ -837,7 +866,7 @@ fun DialpadBottomSheetOverlay(
                                     letterSpacing = 0.2.sp,
                                     platformStyle = AuraPlatformTextStyle
                                 ),
-                                color = Color.White.copy(alpha = if (canCall) 1f else 0.74f),
+                                color = callContentTint,
                                 maxLines = 1
                             )
                         }
@@ -851,9 +880,7 @@ fun DialpadBottomSheetOverlay(
                             .size(52.dp)
                             .testTag("dialpad_add_contact_button")
                             .tactilePressScale(addInteraction, reducedMotion, pressedScale = 0.96f, durationMs = 85)
-                            .clip(utilityButtonShape)
-                            .background(palette.primarySurface)
-                            .border(0.5.dp, palette.subtleOutline, utilityButtonShape)
+                            .clip(CircleShape)
                             .alpha(if (canAddContact) 1f else 0.48f)
                             .clickable(
                                 enabled = canAddContact,
@@ -893,7 +920,7 @@ fun DialpadBottomSheetOverlay(
 }
 
 @Composable
-private fun SunsetGridDialpadKey(
+private fun SunsetTypeDialpadKey(
     key: KeypadKey,
     speedDialHint: String?,
     hideLetters: Boolean = false,
@@ -905,13 +932,9 @@ private fun SunsetGridDialpadKey(
     val reducedMotion = LocalReducedMotion.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && !reducedMotion) 0.96f else 1f,
-        animationSpec = tween(durationMillis = if (reducedMotion) 1 else 85),
-        label = "DialpadKeyScale"
-    )
+    val focused by interactionSource.collectIsFocusedAsState()
     val pressWash by animateColorAsState(
-        targetValue = if (pressed) palette.accentPeach.copy(alpha = 0.14f) else Color.Transparent,
+        targetValue = if (pressed || focused) palette.characterPink.copy(alpha = if (focused) 0.28f else 0.16f) else Color.Transparent,
         animationSpec = tween(if (reducedMotion) 1 else 80),
         label = "DialpadKeyWash"
     )
@@ -924,7 +947,6 @@ private fun SunsetGridDialpadKey(
 
     Box(
         modifier = modifier
-            .padding(2.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(pressWash)
             .combinedClickable(
@@ -941,10 +963,6 @@ private fun SunsetGridDialpadKey(
         contentAlignment = Alignment.Center
     ) {
         Column(
-            modifier = Modifier.graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -953,7 +971,7 @@ private fun SunsetGridDialpadKey(
                 style = TextStyle(
                     fontFamily = EditorialSerifFamily,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 31.sp,
+                    fontSize = 32.sp,
                     lineHeight = 33.sp,
                     letterSpacing = (-0.5).sp,
                     fontFeatureSettings = "tnum",
@@ -962,9 +980,9 @@ private fun SunsetGridDialpadKey(
                 color = palette.primaryText,
                 maxLines = 1
             )
-            // Fixed 13dp sub-label slot on ALL 12 keys so numerals align identically across all rows
+            // Reserve the same scaled label height even on keys without letters.
             Box(
-                modifier = Modifier.height(13.dp),
+                modifier = Modifier.height(with(LocalDensity.current) { 14.sp.toDp() }),
                 contentAlignment = Alignment.Center
             ) {
                 when {
@@ -987,7 +1005,7 @@ private fun SunsetGridDialpadKey(
                                 letterSpacing = 1.1.sp,
                                 platformStyle = AuraPlatformTextStyle
                             ),
-                            color = palette.tertiaryText,
+                            color = palette.secondaryText,
                             maxLines = 1
                         )
                     }

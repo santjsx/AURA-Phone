@@ -74,6 +74,7 @@ import com.aura.phone.AuraApplication
 import com.aura.phone.R
 import com.aura.phone.core.designsystem.components.LineIcon
 import com.aura.phone.core.calllog.CallLogFastCache
+import com.aura.phone.core.contacts.MyProfileCard
 import com.aura.phone.core.contacts.SystemContactsRepository
 import com.aura.phone.core.designsystem.components.SimSelectionDialog
 import com.aura.phone.core.designsystem.components.blockOrReportNumber
@@ -95,16 +96,25 @@ import com.aura.phone.core.telecom.PhoneNumberSanitizer
 import com.aura.phone.core.telecom.SpecialCodeDispatchResult
 import com.aura.phone.core.telecom.SpecialCodeDispatcher
 import com.aura.phone.ui.call.CallActivity
+import com.aura.phone.ui.contacts.ContactDirectory
 import com.aura.phone.ui.contacts.ContactsScreen
+import com.aura.phone.ui.contacts.sortDirectoryContacts
 import com.aura.phone.ui.keypad.DialpadBottomSheetOverlay
 import com.aura.phone.ui.keypad.sanitizeDialedInput
 import com.aura.phone.ui.navigation.FloatingDialerNavigation
 import com.aura.phone.ui.navigation.MainBackResolution
 import com.aura.phone.ui.navigation.MainDestination
 import com.aura.phone.ui.navigation.resolveMainBackAction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.aura.phone.ui.poster.PosterStudioScreen
+import com.aura.phone.ui.recents.rememberRecentData
 import com.aura.phone.ui.recents.RecentsScreen
 import com.aura.phone.ui.reminders.RemindersBottomSheet
 import com.aura.phone.ui.search.SearchScreen
@@ -229,7 +239,13 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val appSettings by settingsRepository.settings.collectAsState(initial = AppSettings())
+            var startupLastUsedTab by remember { mutableStateOf<String?>(null) }
+            val appSettings by remember(settingsRepository) {
+                settingsRepository.settings
+                    .onEach { if (startupLastUsedTab == null) startupLastUsedTab = it.lastUsedTab }
+                    .map { it.copy(lastUsedTab = "") }
+                    .distinctUntilChanged()
+            }.collectAsState(initial = AppSettings())
 
             AuraTheme(
                 themeMode = appSettings.themeMode,
@@ -270,12 +286,19 @@ class MainActivity : ComponentActivity() {
                     (callLogRepository as? CallLogFastCache)?.refreshCallLogs()
                     (contactsRepository as? SystemContactsRepository)?.refreshContacts()
                 }
-                val initialContacts = remember {
-                    (contactsRepository as? SystemContactsRepository)?.peekContacts() ?: emptyList()
+                val hasContactsPerm = Manifest.permission.READ_CONTACTS in providerPermissions
+                val directory = if (hasContactsPerm) {
+                    remember(contactsRepository) {
+                        contactsRepository.getContacts().mapLatest { snapshot ->
+                            withContext(Dispatchers.Default) { ContactDirectory(sortDirectoryContacts(snapshot)) }
+                        }
+                    }.collectAsState(initial = ContactDirectory.Empty).value
+                } else ContactDirectory.Empty
+                val contacts = directory.contacts
+                var myProfile by remember { mutableStateOf<MyProfileCard?>(null) }
+                LaunchedEffect(contactsRepository, hasContactsPerm) {
+                    myProfile = if (hasContactsPerm) contactsRepository.getMyProfile() else null
                 }
-                val contacts by remember(contactsRepository) {
-                    contactsRepository.getContacts()
-                }.collectAsState(initial = initialContacts)
                 val initialRecentLogs = remember(appSettings.groupSubsequentCalls) {
                     (callLogRepository as? CallLogFastCache)?.peekCallLogs(CallLogFilter.ALL, appSettings.groupSubsequentCalls)
                         ?: emptyList()
@@ -343,8 +366,9 @@ class MainActivity : ComponentActivity() {
                     appSettings.showFrequentContactsShortcuts,
                     providerPermissions
                 ) {
-                    val flatRecords = recentLogsForSearch.flatMap { it.records }
+                    val logsSnapshot = recentLogsForSearch
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val flatRecords = logsSnapshot.flatMap { it.records }
                         com.aura.phone.core.contacts.FrequentContactsShortcutManager.syncShortcuts(
                             context = this@MainActivity,
                             enabled = appSettings.showFrequentContactsShortcuts,
@@ -363,10 +387,11 @@ class MainActivity : ComponentActivity() {
                     if (!appliedStartupPrefs) {
                         appliedStartupPrefs = true
                         if (intent?.action == Intent.ACTION_MAIN) {
+                            val savedTab = startupLastUsedTab ?: appSettings.lastUsedTab
                             currentDestination = when (appSettings.defaultStartTab) {
                                 DefaultStartTab.RECENTS -> MainDestination.RECENTS
                                 DefaultStartTab.CONTACTS -> MainDestination.CONTACTS
-                                DefaultStartTab.LAST_USED -> if (appSettings.lastUsedTab == MainDestination.CONTACTS.name) {
+                                DefaultStartTab.LAST_USED -> if (savedTab == MainDestination.CONTACTS.name) {
                                     MainDestination.CONTACTS
                                 } else {
                                     MainDestination.RECENTS
@@ -576,18 +601,12 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val hasCallLogPerm = Manifest.permission.READ_CALL_LOG in providerPermissions
-                val hasContactsPerm = Manifest.permission.READ_CONTACTS in providerPermissions
-
-                val suggestedForSearch = remember(recentLogsForSearch, contacts) {
-                    val contactMap = contacts.associateBy { it.displayName.lowercase() }
-                    val fromRecents = recentLogsForSearch.mapNotNull { g ->
-                        contacts.firstOrNull { c ->
-                            c.phones.any { p -> p.number == g.number } || c.displayName.equals(g.displayName, true)
-                        }
-                    }
-                    (fromRecents + contacts.filter { it.isStarred } + contacts)
-                        .distinctBy { it.id }
-                        .take(5)
+                val visibleLogs = if (hasCallLogPerm) recentLogsForSearch else emptyList()
+                val recentData = androidx.compose.runtime.key(hasContactsPerm, hasCallLogPerm) {
+                    rememberRecentData(
+                        visibleLogs, directory.phoneIndex, (application as AuraApplication).spamShieldRepository,
+                        callExtrasRepository, appSettings.showSuggestedContacts, foregroundResumeNonce
+                    )
                 }
 
                 val hasFullOverlay = showSearchScreen || showSettingsScreen || showSpamShield || showPosterStudio || contactEditorDraft != null
@@ -645,27 +664,20 @@ class MainActivity : ComponentActivity() {
                                         if (appSettings.reducedMotion) {
                                             fadeIn(tween(1)) togetherWith fadeOut(tween(1))
                                         } else {
-                                            val forward = targetState.ordinal > initialState.ordinal
-                                            val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(180, easing = FastOutSlowInEasing)
-                                            (slideInHorizontally(slideSpec) { w -> if (forward) w / 12 else -w / 12 } +
-                                                fadeIn(tween(160))) togetherWith
-                                                (slideOutHorizontally(slideSpec) { w -> if (forward) -w / 14 else w / 14 } +
-                                                    fadeOut(tween(120)))
+                                            fadeIn(tween(110, easing = FastOutSlowInEasing)) togetherWith
+                                                fadeOut(tween(75))
                                         }
                                     },
                                     label = "MainDestinationCrossfade"
                                 ) { destination ->
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .isolateBackgroundWhen(currentDestination != destination)
-                                    ) {
-                                        when (destination) {
+                                    when (destination) {
                                         MainDestination.RECENTS -> RecentsScreen(
                                             callLogRepository = callLogRepository,
                                             onCallClick = { num -> makeCall(num, null) },
                                             contacts = contacts,
-                                            preloadedAllLogs = recentLogsForSearch,
+                                            preloadedAllLogs = visibleLogs,
+                                            preparedData = recentData,
+                                            preloadedContactIndex = directory.phoneIndex,
                                             simAccounts = availableSims,
                                             callExtrasRepository = callExtrasRepository,
                                             showSuggestedContacts = appSettings.showSuggestedContacts,
@@ -716,7 +728,10 @@ class MainActivity : ComponentActivity() {
                                                 }
                                                 showPosterStudio = true
                                             },
-                                            preloadedContacts = contacts,
+                                            directory = directory,
+                                            preloadedMyProfile = myProfile,
+                                            hasPreloadedMyProfile = true,
+                                            preloadedBlockedKeys = recentData.blockedKeys,
                                             simAccounts = availableSims,
                                             callExtrasRepository = callExtrasRepository,
                                             useDotMatrixAvatars = appSettings.dotMatrixAvatars,
@@ -740,7 +755,6 @@ class MainActivity : ComponentActivity() {
                                                 contactEditorDraft = draft
                                             }
                                         )
-                                    }
                                     }
                                 }
                             }
@@ -852,6 +866,16 @@ class MainActivity : ComponentActivity() {
                                 slideOutVertically(tween(190)) { it / 12 } + fadeOut(tween(150))
                             }
                         ) {
+                            val suggestedForSearch = remember(recentLogsForSearch, contacts) {
+                                val fromRecents = recentLogsForSearch.asSequence().mapNotNull { g ->
+                                    contacts.firstOrNull { c ->
+                                        c.phones.any { p -> p.number == g.number } || c.displayName.equals(g.displayName, true)
+                                    }
+                                }
+                                (fromRecents + contacts.asSequence().filter { it.isStarred } + contacts.asSequence())
+                                    .distinctBy { it.id }
+                                    .take(5).toList()
+                            }
                             SearchScreen(
                                 contacts = contacts,
                                 suggestedContacts = suggestedForSearch,

@@ -75,4 +75,8 @@
     <string name="ota_install_allowed">%1$sకు అనుమతించబడింది</string>
     <string name="contacts_profile_hint">%1$s నుండి నేరుగా మీ కాంటాక్ట్ కార్డ్‌ను షేర్ చేయడానికి Android Contactsలో మీ Me ప్రొఫైల్‌ను సెట్ చేయండి.</string>
     <string name="diagnostics_subject">%1$s టెలికాం డయాగ్నోస్టిక్స్ (%2$s)</string>
+    <string name="keypad_paste">అతికించు</string>
+    <string name="keypad_replace">మార్చు</string>
+    <string name="keypad_replace_from_clipboard">క్లిప్‌బోర్డ్‌లోని నంబర్‌తో మార్చు</string>
+    <string name="keypad_paste_invalid">అతికించడానికి ఒక ఫోన్ నంబర్‌ను కాపీ చేయండి.</string>
 </resources>

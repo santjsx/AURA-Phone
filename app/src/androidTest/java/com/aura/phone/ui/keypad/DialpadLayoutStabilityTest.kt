@@ -1,9 +1,15 @@
 package com.aura.phone.ui.keypad
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -111,6 +117,10 @@ class DialpadLayoutStabilityTest {
 
         val initialKeyBounds = captureBounds(allKeyTags)
         val initialRegionBounds = captureBounds(anchoredRegionTags)
+        val handle = composeRule.onNodeWithTag("dialpad_handle").getUnclippedBoundsInRoot()
+        val selector = composeRule.onNodeWithTag("dialpad_sim_selector").getUnclippedBoundsInRoot()
+        assertEquals(12f, (selector.top - handle.bottom).value, 0.5f)
+        assertTrue(initialKeyBounds.values.all { (it.bottom - it.top).value >= 48f })
 
         // 1. First digit triggers non-empty number state, delete button, add-contact button, and T9 matches
         composeRule.onNodeWithTag("dialpad_key_2").performClick()
@@ -153,6 +163,69 @@ class DialpadLayoutStabilityTest {
             "Expected zero LayoutStabilityDiagnostics violations, found: ${LayoutStabilityDiagnostics.getViolations()}",
             LayoutStabilityDiagnostics.getViolations().isEmpty()
         )
+    }
+
+    @Test
+    fun pasteReplacesWholeNumberAndOnlyCallsOnExplicitTap() {
+        val clipboard = InstrumentationRegistry.getInstrumentation().targetContext
+            .getSystemService(ClipboardManager::class.java)
+        val calls = mutableListOf<Pair<String, SimAccount?>>()
+        var secretEvents = 0
+        var number = ""
+        var visible by mutableStateOf(true)
+        val sims = listOf(SimAccount("a", "Carrier A", 0), SimAccount("b", "Carrier B", 1))
+        val restoration = StateRestorationTester(composeRule)
+        val engine = T9SearchEngine().apply {
+            updateIndex(listOf(ContactItem(1L, "fixture", "Alice", phones = listOf(
+                ContactPhone("2025550142", "2025550142")
+            ))))
+        }
+        restoration.setContent {
+            var input by rememberSaveable { mutableStateOf("") }
+            number = input
+            AuraTheme {
+                DialpadBottomSheetOverlay(
+                    visible = visible, dialedNumber = input, onDialedNumberChange = { input = it },
+                    simAccounts = sims, t9SearchEngine = engine, hapticEnabled = false, dialpadTonesEnabled = false,
+                    onPlaceCall = { target, sim -> calls.add(target to sim) },
+                    onSecretCodeDetected = { secretEvents++ }, onDismiss = { visible = false }
+                )
+            }
+        }
+        fun paste(clip: ClipData) {
+            composeRule.runOnIdle { clipboard.setPrimaryClip(clip) }
+            composeRule.onNodeWithTag("dialpad_paste_button").performClick()
+            composeRule.waitForIdle()
+        }
+        fun pasteText(text: String) = paste(ClipData.newPlainText("fixture", text))
+
+        val bounds = captureBounds(allKeyTags + anchoredRegionTags)
+        pasteText("254")
+        composeRule.onNodeWithText("Alice").performClick()
+        composeRule.runOnIdle { assertEquals("2025550142", number) }
+        composeRule.onNodeWithText("Carrier B").performClick()
+        repeat(2) { pasteText("+４４ (20) 7946-0123") }
+        paste(ClipData.newPlainText("fixture", "911").apply { addItem(ClipData.Item("112")) })
+        paste(ClipData.newRawUri("fixture", Uri.parse("example:fixture")))
+        pasteText("Please call 911")
+        composeRule.runOnIdle {
+            assertEquals("+442079460123", number)
+            assertTrue(calls.isEmpty())
+        }
+        composeRule.onNodeWithTag("dialpad_call_button").performClick()
+        composeRule.runOnIdle { assertEquals(listOf("+442079460123" to sims[1]), calls) }
+        composeRule.onNodeWithTag("dialpad_delete_button").performClick()
+        composeRule.runOnIdle { assertEquals("+44207946012", number) }
+        pasteText("*#*#123#*#*")
+        composeRule.onNodeWithTag("dialpad_hide_button").performClick()
+        composeRule.runOnIdle { visible = true }
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.runOnIdle {
+            assertEquals("*#*#123#*#*", number)
+            assertEquals(0, secretEvents)
+            assertEquals(1, calls.size)
+        }
+        assertBoundsUnchanged("paste", bounds)
     }
 
     private fun captureBounds(tags: List<String>): Map<String, DpRect> =

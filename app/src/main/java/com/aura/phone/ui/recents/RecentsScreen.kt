@@ -4,15 +4,11 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.ContactsContract
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,7 +44,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -59,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aura.phone.AuraApplication
+import com.aura.phone.ui.contacts.indexContactPhones
 import com.aura.phone.R
 import com.aura.phone.core.calllog.CallLogFastCache
 import com.aura.phone.core.calllog.CallLogRepository
@@ -99,7 +96,6 @@ import com.aura.phone.core.designsystem.components.SheetHairlineDivider
 import com.aura.phone.core.designsystem.components.blockOrReportNumber
 import com.aura.phone.core.designsystem.components.copyPhoneNumberToClipboard
 import com.aura.phone.core.designsystem.components.modalTouchBoundary
-import com.aura.phone.core.designsystem.components.tactilePressScale
 import com.aura.phone.ui.contacts.formatTimelineDayHeading
 import com.aura.phone.core.designsystem.theme.BottomSheetTopShape
 import com.aura.phone.core.designsystem.theme.EditorialSerifFamily
@@ -118,6 +114,8 @@ import com.aura.phone.core.screening.model.ScreeningAction
 import com.aura.phone.core.screening.model.ScreeningLogEntry
 import com.aura.phone.core.screening.model.SpamClassification
 import com.aura.phone.core.settings.CallExtrasRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -134,55 +132,83 @@ data class SuggestedCallItem(
     val latestTimestampMillis: Long
 )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
-@Composable
-fun RecentsScreen(
-    callLogRepository: CallLogRepository,
-    onCallClick: (number: String) -> Unit,
-    modifier: Modifier = Modifier,
-    contacts: List<ContactItem> = emptyList(),
-    preloadedAllLogs: List<CallGroup>? = null,
-    simAccounts: List<SimAccount> = emptyList(),
-    callExtrasRepository: CallExtrasRepository? = null,
-    spamShieldRepository: SpamShieldRepository? = null,
-    showSuggestedContacts: Boolean = true,
-    groupSubsequentCalls: Boolean = true,
-    useDotMatrixAvatars: Boolean = true,
-    hasCallLogPermission: Boolean = true,
-    isDefaultDialer: Boolean = true,
-    applyStatusBarPadding: Boolean = true,
-    listState: LazyListState = rememberLazyListState(),
-    onRequestPermissions: () -> Unit = {},
-    onRequestDefaultDialer: () -> Unit = {},
-    onOpenSettings: () -> Unit = {},
-    onOpenReminders: () -> Unit = {},
-    onOpenHelpFeedback: () -> Unit = {},
-    onEditBeforeCall: (String) -> Unit = {},
-    onOpenContactByNumber: (String) -> Unit = {}
-) {
-    val palette = LocalAuraPalette.current
-    val reducedMotion = com.aura.phone.core.designsystem.theme.LocalReducedMotion.current
-    val haptic = LocalHapticFeedback.current
-    var selectedFilter by remember { mutableStateOf(CallLogFilter.ALL) }
-    var selectedGroupForDetail by remember { mutableStateOf<CallGroup?>(null) }
-    var longPressGroupTarget by remember { mutableStateOf<CallGroup?>(null) }
-    var recordToDelete by remember { mutableStateOf<CallGroup?>(null) }
-    var showClearAllDialog by remember { mutableStateOf(false) }
-    var numberToBlock by remember { mutableStateOf<String?>(null) }
-    var blockReportTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var noteEditorTarget by remember { mutableStateOf<CallGroup?>(null) }
-    var menuExpanded by remember { mutableStateOf(false) }
-
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val resolvedSpamRepo = remember(spamShieldRepository, context) {
-        spamShieldRepository ?: (context.applicationContext as? AuraApplication)?.spamShieldRepository
+private fun resolveRecentContact(contactsByKey: Map<String, ContactItem>, number: String): ContactItem? {
+    if (number.isBlank()) return null
+    val digits = number.filter { it.isDigit() }
+    return when {
+        digits.length >= 10 -> contactsByKey[digits.takeLast(10)] ?: contactsByKey[number.trim()]
+        digits.isNotEmpty() -> contactsByKey[digits] ?: contactsByKey[number.trim()]
+        else -> contactsByKey[number.trim()]
     }
-    val blockedNumbers by (resolvedSpamRepo?.getBlockedNumbers()?.collectAsState(initial = emptyList())
+}
+
+data class RecentRowMeta(
+    val contact: ContactItem?,
+    val phoneLabel: String?,
+    val formattedDate: String,
+    val canonicalKey: String
+)
+
+data class RecentTabData(
+    val blockedKeys: Set<String>,
+    val trustedKeys: Set<String>,
+    val screeningByNumber: Map<String, ScreeningLogEntry>,
+    val suggestions: List<SuggestedCallItem>,
+    val canonicalByNumber: Map<String, String> = emptyMap(),
+    val allSections: List<Map.Entry<String, List<CallGroup>>> = emptyList(),
+    val rowMetaById: Map<Long, RecentRowMeta> = emptyMap()
+)
+
+private fun resolvePhoneLabelForNumber(contact: ContactItem?, number: String): String? {
+    if (contact == null || contact.phones.isEmpty()) return null
+    val groupDigits = number.filter(Char::isDigit)
+    return contact.phones.firstOrNull { phone ->
+        val pDigits = phone.normalizedNumber.ifBlank { phone.number }.filter(Char::isDigit)
+        phone.number == number || (groupDigits.isNotEmpty() && if (groupDigits.length >= 10 && pDigits.length >= 10) {
+            pDigits.takeLast(10) == groupDigits.takeLast(10)
+        } else {
+            pDigits == groupDigits
+        })
+    }?.label
+}
+
+private var cachedRecentLocale: Locale? = null
+private var cachedRecentDateFormatter: SimpleDateFormat? = null
+
+private fun rememberRecentDateFormatter(): SimpleDateFormat {
+    val locale = Locale.getDefault()
+    val existing = cachedRecentDateFormatter
+    if (existing != null && cachedRecentLocale == locale) return existing
+    return SimpleDateFormat("d MMM, h:mm a", locale).also {
+        cachedRecentLocale = locale
+        cachedRecentDateFormatter = it
+    }
+}
+
+private fun groupCallLogsByDate(callLogs: List<CallGroup>): List<Map.Entry<String, List<CallGroup>>> {
+    if (callLogs.isEmpty()) return emptyList()
+    val grouped = LinkedHashMap<String, MutableList<CallGroup>>()
+    for (group in callLogs) {
+        val section = group.dateGroup.ifBlank { "Recent" }
+        grouped.getOrPut(section) { mutableListOf() }.add(group)
+    }
+    return grouped.entries.toList()
+}
+
+@Composable
+internal fun rememberRecentData(
+    allLogsForSuggestions: List<CallGroup>,
+    contactsByKey: Map<String, ContactItem>,
+    resolvedSpamRepo: SpamShieldRepository?,
+    callExtrasRepository: CallExtrasRepository?,
+    showSuggestedContacts: Boolean,
+    refreshKey: Int = 0
+): RecentTabData {
+    val blockedNumbers by (remember(resolvedSpamRepo) { resolvedSpamRepo?.getBlockedNumbers() }?.collectAsState(initial = emptyList())
         ?: remember { mutableStateOf(emptyList()) })
-    val trustedNumbers by (resolvedSpamRepo?.getTrustedNumbers()?.collectAsState(initial = emptyList())
+    val trustedNumbers by (remember(resolvedSpamRepo) { resolvedSpamRepo?.getTrustedNumbers() }?.collectAsState(initial = emptyList())
         ?: remember { mutableStateOf(emptyList()) })
-    val screeningLogs by (resolvedSpamRepo?.getScreeningLogs()?.collectAsState(initial = emptyList())
+    val screeningLogs by (remember(resolvedSpamRepo) { resolvedSpamRepo?.getScreeningLogs() }?.collectAsState(initial = emptyList())
         ?: remember { mutableStateOf(emptyList()) })
     val blockedCanonicalSet = remember(blockedNumbers) {
         blockedNumbers.mapNotNull { item ->
@@ -210,7 +236,149 @@ fun RecentsScreen(
         }
         map
     }
+    val needsScreeningLookup = blockedCanonicalSet.isNotEmpty() ||
+        trustedCanonicalSet.isNotEmpty() ||
+        latestLogByCanonical.isNotEmpty()
+    var allSections by remember { mutableStateOf<List<Map.Entry<String, List<CallGroup>>>>(emptyList()) }
+    var canonicalByNumber by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var rowMetaById by remember { mutableStateOf<Map<Long, RecentRowMeta>>(emptyMap()) }
+    LaunchedEffect(allLogsForSuggestions, contactsByKey, needsScreeningLookup) {
+        if (allLogsForSuggestions.isEmpty()) {
+            allSections = emptyList()
+            canonicalByNumber = emptyMap()
+            rowMetaById = emptyMap()
+        } else {
+            val (grouped, canonicalMap, metaMap) = withContext(Dispatchers.Default) {
+                val sections = groupCallLogsByDate(allLogsForSuggestions)
+                val resolved = if (!needsScreeningLookup) {
+                    emptyMap()
+                } else {
+                    val map = HashMap<String, String>()
+                    for (group in allLogsForSuggestions) {
+                        val number = group.number
+                        if (number.isNotBlank() && !map.containsKey(number)) {
+                            map[number] = PhoneNumberNormalizer.normalize(number).canonicalKey
+                        }
+                    }
+                    map
+                }
+                val dateFmt = SimpleDateFormat("d MMM, h:mm a", Locale.getDefault())
+                val precomputedLimit = minOf(allLogsForSuggestions.size, 60)
+                val meta = HashMap<Long, RecentRowMeta>(precomputedLimit * 2)
+                for (i in 0 until precomputedLimit) {
+                    val group = allLogsForSuggestions[i]
+                    val contact = resolveRecentContact(contactsByKey, group.number)
+                    val phoneLabel = resolvePhoneLabelForNumber(contact, group.number)
+                    val canonical = if (needsScreeningLookup && group.number.isNotBlank()) {
+                        resolved[group.number].orEmpty()
+                    } else ""
+                    meta[group.primaryId] = RecentRowMeta(
+                        contact = contact,
+                        phoneLabel = phoneLabel,
+                        formattedDate = dateFmt.format(Date(group.latestTimestampMillis)),
+                        canonicalKey = canonical
+                    )
+                }
+                Triple(sections, resolved, meta)
+            }
+            allSections = grouped
+            canonicalByNumber = canonicalMap
+            rowMetaById = metaMap
+        }
+    }
 
+    val dismissedMap by (callExtrasRepository?.dismissedSuggestions?.collectAsState(initial = emptyMap())
+        ?: remember { mutableStateOf(emptyMap()) })
+    val suggestions by produceState(emptyList<SuggestedCallItem>(), allLogsForSuggestions, contactsByKey, dismissedMap,
+        blockedCanonicalSet, trustedCanonicalSet, latestLogByCanonical, showSuggestedContacts, refreshKey) {
+        value = if (!showSuggestedContacts || allLogsForSuggestions.isEmpty()) {
+            emptyList()
+        } else withContext(Dispatchers.Default) {
+            val blockedOrSpamKeys = buildSet {
+                addAll(blockedCanonicalSet)
+                latestLogByCanonical.forEach { (canonical, entry) ->
+                    if (canonical !in trustedCanonicalSet &&
+                        (entry.classification == SpamClassification.HIGH_CONFIDENCE_SPAM ||
+                            entry.classification == SpamClassification.MANUALLY_BLOCKED ||
+                            entry.action == ScreeningAction.REJECT)
+                    ) {
+                        add(canonical)
+                    }
+                }
+            }
+            val nonBlockedLogs = allLogsForSuggestions.asSequence()
+                .take(300)
+                .filter { group ->
+                    group.direction != CallDirection.BLOCKED && (blockedOrSpamKeys.isEmpty() ||
+                        PhoneNumberNormalizer.normalize(group.number).canonicalKey !in blockedOrSpamKeys)
+                }
+                .toList()
+            buildRealSuggestions(
+                groups = nonBlockedLogs,
+                resolveContact = { resolveRecentContact(contactsByKey, it) },
+                isDismissed = { key, ts ->
+                    callExtrasRepository?.isSuggestionDismissed(key, ts) == true
+                }
+            )
+        }
+    }
+
+    return RecentTabData(
+        blockedKeys = blockedCanonicalSet,
+        trustedKeys = trustedCanonicalSet,
+        screeningByNumber = latestLogByCanonical,
+        suggestions = suggestions,
+        canonicalByNumber = canonicalByNumber,
+        allSections = allSections,
+        rowMetaById = rowMetaById
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+fun RecentsScreen(
+    callLogRepository: CallLogRepository,
+    onCallClick: (number: String) -> Unit,
+    modifier: Modifier = Modifier,
+    contacts: List<ContactItem> = emptyList(),
+    preloadedAllLogs: List<CallGroup>? = null,
+    simAccounts: List<SimAccount> = emptyList(),
+    callExtrasRepository: CallExtrasRepository? = null,
+    spamShieldRepository: SpamShieldRepository? = null,
+    showSuggestedContacts: Boolean = true,
+    groupSubsequentCalls: Boolean = true,
+    useDotMatrixAvatars: Boolean = true,
+    hasCallLogPermission: Boolean = true,
+    isDefaultDialer: Boolean = true,
+    applyStatusBarPadding: Boolean = true,
+    listState: LazyListState = rememberLazyListState(),
+    onRequestPermissions: () -> Unit = {},
+    onRequestDefaultDialer: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onOpenReminders: () -> Unit = {},
+    onOpenHelpFeedback: () -> Unit = {},
+    onEditBeforeCall: (String) -> Unit = {},
+    onOpenContactByNumber: (String) -> Unit = {},
+    preloadedContactIndex: Map<String, ContactItem>? = null,
+    preparedData: RecentTabData? = null
+) {
+    val palette = LocalAuraPalette.current
+    val haptic = LocalHapticFeedback.current
+    var selectedFilter by remember { mutableStateOf(CallLogFilter.ALL) }
+    var selectedGroupForDetail by remember { mutableStateOf<CallGroup?>(null) }
+    var longPressGroupTarget by remember { mutableStateOf<CallGroup?>(null) }
+    var recordToDelete by remember { mutableStateOf<CallGroup?>(null) }
+    var showClearAllDialog by remember { mutableStateOf(false) }
+    var numberToBlock by remember { mutableStateOf<String?>(null) }
+    var blockReportTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var noteEditorTarget by remember { mutableStateOf<CallGroup?>(null) }
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val resolvedSpamRepo = remember(spamShieldRepository, context) {
+        spamShieldRepository ?: (context.applicationContext as? AuraApplication)?.spamShieldRepository
+    }
     BackHandler(
         enabled = menuExpanded || selectedGroupForDetail != null || longPressGroupTarget != null ||
             recordToDelete != null || numberToBlock != null || blockReportTarget != null ||
@@ -263,33 +431,12 @@ fun RecentsScreen(
         queriedFilteredLogs
     }
 
-    val dismissedMap by (callExtrasRepository?.dismissedSuggestions?.collectAsState(initial = emptyMap())
-        ?: remember { mutableStateOf(emptyMap()) })
     val notesMap by (callExtrasRepository?.notes?.collectAsState(initial = emptyMap())
         ?: remember { mutableStateOf(emptyMap()) })
 
-    val contactsByKey = remember(contacts) {
-        val map = HashMap<String, ContactItem>(contacts.size * 2)
-        contacts.forEach { contact ->
-            contact.phones.forEach { phone ->
-                val digits = phone.normalizedNumber.ifBlank { phone.number }.filter { it.isDigit() }
-                if (digits.length >= 10) map[digits.takeLast(10)] = contact
-                else if (digits.isNotEmpty()) map[digits] = contact
-                if (phone.number.isNotBlank()) map[phone.number.trim()] = contact
-            }
-        }
-        map
-    }
+    val contactsByKey = preloadedContactIndex ?: remember(contacts) { indexContactPhones(contacts) }
 
-    fun resolveContact(number: String): ContactItem? {
-        if (number.isBlank()) return null
-        val digits = number.filter { it.isDigit() }
-        return when {
-            digits.length >= 10 -> contactsByKey[digits.takeLast(10)] ?: contactsByKey[number.trim()]
-            digits.isNotEmpty() -> contactsByKey[digits] ?: contactsByKey[number.trim()]
-            else -> contactsByKey[number.trim()]
-        }
-    }
+    fun resolveContact(number: String) = resolveRecentContact(contactsByKey, number)
 
     val simSlotByAccountId = remember(simAccounts) {
         simAccounts.mapIndexed { idx, sim ->
@@ -298,49 +445,20 @@ fun RecentsScreen(
         }.toMap()
     }
 
-    val suggestions = remember(allLogsForSuggestions, contacts, dismissedMap, blockedCanonicalSet, trustedCanonicalSet, latestLogByCanonical, showSuggestedContacts) {
-        if (!showSuggestedContacts || allLogsForSuggestions.isEmpty()) {
-            emptyList()
-        } else {
-            val blockedOrSpamKeys = buildSet {
-                addAll(blockedCanonicalSet)
-                latestLogByCanonical.forEach { (canonical, entry) ->
-                    if (canonical !in trustedCanonicalSet &&
-                        (entry.classification == SpamClassification.HIGH_CONFIDENCE_SPAM ||
-                            entry.classification == SpamClassification.MANUALLY_BLOCKED ||
-                            entry.action == ScreeningAction.REJECT)
-                    ) {
-                        add(canonical)
-                    }
-                }
-            }
-            val nonBlockedLogs = allLogsForSuggestions.asSequence()
-                .take(300)
-                .filter { group ->
-                    val canonical = PhoneNumberNormalizer.normalize(group.number).canonicalKey
-                    group.direction != CallDirection.BLOCKED &&
-                        (canonical.isBlank() || canonical !in blockedOrSpamKeys)
-                }
-                .toList()
-            buildRealSuggestions(
-                groups = nonBlockedLogs,
-                resolveContact = ::resolveContact,
-                isDismissed = { key, ts ->
-                    callExtrasRepository?.isSuggestionDismissed(key, ts) == true
-                }
-            )
-        }
-    }
+    val recentData = preparedData ?: rememberRecentData(
+        allLogsForSuggestions, contactsByKey, resolvedSpamRepo, callExtrasRepository, showSuggestedContacts
+    )
+    val (blockedCanonicalSet, trustedCanonicalSet, latestLogByCanonical, suggestions, canonicalByNumber, precomputedAllSections, rowMetaById) = recentData
+    val needsScreeningLookup = blockedCanonicalSet.isNotEmpty() ||
+        trustedCanonicalSet.isNotEmpty() ||
+        latestLogByCanonical.isNotEmpty()
 
-    val sections = remember(callLogs) {
-        val grouped = LinkedHashMap<String, MutableList<CallGroup>>()
-        for (group in callLogs) {
-            val section = group.dateGroup.ifBlank { "Recent" }
-            grouped.getOrPut(section) { mutableListOf() }.add(group)
-        }
-        grouped.entries.toList()
+    val sections = if (preloadedAllLogs != null && selectedFilter == CallLogFilter.ALL && precomputedAllSections.isNotEmpty()) {
+        precomputedAllSections
+    } else {
+        remember(callLogs) { groupCallLogsByDate(callLogs) }
     }
-    val dateFormatter = remember { SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()) }
+    val dateFormatter = rememberRecentDateFormatter()
 
     Box(
         modifier = modifier
@@ -436,30 +554,12 @@ fun RecentsScreen(
                         for (filter in CallLogFilter.entries) {
                             val selected = filter == selectedFilter
                             val label = filter.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() }
-                            val chipInteraction = remember { MutableInteractionSource() }
-                            val chipPressed by chipInteraction.collectIsPressedAsState()
-                            val chipBg by animateColorAsState(
-                                targetValue = when {
-                                    selected -> palette.secondarySurface
-                                    chipPressed -> palette.primarySurface
-                                    else -> Color.Transparent
-                                },
-                                animationSpec = tween(if (reducedMotion) 1 else 140),
-                                label = "FilterChipBg"
-                            )
-                            val chipText by animateColorAsState(
-                                targetValue = if (selected) palette.primaryText else palette.tertiaryText,
-                                animationSpec = tween(if (reducedMotion) 1 else 140),
-                                label = "FilterChipText"
-                            )
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(chipBg)
+                                    .background(if (selected) palette.secondarySurface else Color.Transparent)
                                     .selectable(
                                         selected = selected,
-                                        interactionSource = chipInteraction,
-                                        indication = null,
                                         role = Role.Tab
                                     ) {
                                         selectedFilter = filter
@@ -473,7 +573,7 @@ fun RecentsScreen(
                                     fontFamily = NeutralSansFamily,
                                     fontSize = 13.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = chipText
+                                    color = if (selected) palette.primaryText else palette.tertiaryText
                                 )
                             }
                         }
@@ -566,19 +666,23 @@ fun RecentsScreen(
                             key = { _, g -> "rec_${g.primaryId}" },
                             contentType = { _, _ -> "recent_call_row" }
                         ) { index, group ->
-                            val matchedContact = resolveContact(group.number)
+                            val precomputed = rowMetaById[group.primaryId]
+                            val matchedContact = precomputed?.contact ?: resolveContact(group.number)
                             val simSlot = group.simAccountId?.let { simSlotByAccountId[it] }
-                            val groupDigits = group.number.filter(Char::isDigit)
-                            val phoneLabel = matchedContact?.phones?.firstOrNull { phone ->
-                                val pDigits = phone.normalizedNumber.ifBlank { phone.number }.filter(Char::isDigit)
-                                phone.number == group.number || (groupDigits.isNotEmpty() && if (groupDigits.length >= 10 && pDigits.length >= 10) {
-                                    pDigits.takeLast(10) == groupDigits.takeLast(10)
-                                } else {
-                                    pDigits == groupDigits
-                                })
-                            }?.label
-
-                            val groupCanonical = PhoneNumberNormalizer.normalize(group.number).canonicalKey
+                            val phoneLabel = if (precomputed != null) {
+                                precomputed.phoneLabel
+                            } else {
+                                resolvePhoneLabelForNumber(matchedContact, group.number)
+                            }
+                            val groupCanonical = if (!needsScreeningLookup || group.number.isBlank()) {
+                                ""
+                            } else {
+                                precomputed?.canonicalKey?.takeIf { it.isNotEmpty() }
+                                    ?: canonicalByNumber[group.number]
+                                    ?: PhoneNumberNormalizer.normalize(group.number).canonicalKey
+                            }
+                            val formattedRowDate = precomputed?.formattedDate
+                                ?: dateFormatter.format(Date(group.latestTimestampMillis))
                             val isNumberBlocked = groupCanonical.isNotBlank() && groupCanonical in blockedCanonicalSet
                             val isNumberTrusted = groupCanonical.isNotBlank() && groupCanonical in trustedCanonicalSet
                             val screeningLog = groupCanonical.takeIf { it.isNotBlank() }?.let { latestLogByCanonical[it] }
@@ -600,16 +704,11 @@ fun RecentsScreen(
                                 screeningLog?.classification == SpamClassification.HIGH_CONFIDENCE_SPAM ||
                                 screeningLog?.classification == SpamClassification.SUSPECTED_SCAM
 
-                            val rowInteraction = remember { MutableInteractionSource() }
-                            val rowPressed by rowInteraction.collectIsPressedAsState()
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(if (rowPressed) palette.primarySurface else Color.Transparent)
                                         .combinedClickable(
-                                            interactionSource = rowInteraction,
-                                            indication = null,
                                             onLongClickLabel = "Number options",
                                             onLongClick = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -626,7 +725,7 @@ fun RecentsScreen(
                                         isStarred = matchedContact?.isStarred == true,
                                         phoneLabel = phoneLabel,
                                         simSlotNumber = simSlot,
-                                        formattedDate = dateFormatter.format(Date(group.latestTimestampMillis)),
+                                        formattedDate = formattedRowDate,
                                         useDotMatrixAvatars = useDotMatrixAvatars,
                                         spamBadgeText = spamBadgeText,
                                         isSpamOrBlocked = isSpamWarning,
@@ -964,8 +1063,6 @@ private fun SuggestedContactCard(
     onDismiss: () -> Unit
 ) {
     val palette = LocalAuraPalette.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     val config = LocalConfiguration.current
     val fontScale = LocalDensity.current.fontScale
     // Show ~2 complete compact cards at standard phone width, expanding smoothly for large fonts
@@ -979,10 +1076,8 @@ private fun SuggestedContactCard(
             .width(cardWidth)
             .heightIn(min = 96.dp)
             .clip(SuggestedCardShape)
-            .background(if (pressed) palette.secondarySurface else palette.primarySurface)
+            .background(palette.primarySurface)
             .clickable(
-                interactionSource = interaction,
-                indication = null,
                 role = Role.Button,
                 onClickLabel = "Call ${item.displayName}",
                 onClick = onCall
@@ -1243,9 +1338,16 @@ fun RecentCallItem(
             }
         }
 
-        IconButton(
-            onClick = onCallClick,
-            modifier = Modifier.size(48.dp)
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = "Call ${group.displayName}",
+                    onClick = onCallClick
+                ),
+            contentAlignment = Alignment.Center
         ) {
             LineIcon(
                 iconRes = R.drawable.ic_line_call,

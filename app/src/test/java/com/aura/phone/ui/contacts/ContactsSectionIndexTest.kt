@@ -9,6 +9,23 @@ import org.junit.Test
 
 class ContactsSectionIndexTest {
 
+    @Test
+    fun replacementProviderSnapshotRefreshesFavoritesPhoneMatchesAndRailTogether() {
+        val alice = contact(1, "Alice", starred = true)
+        val first = ContactDirectory(listOf(alice))
+        val renamed = alice.copy(displayName = "Zara", isStarred = false, phones = listOf(
+            ContactPhone("+12025550142", "12025550142")
+        ))
+        val next = ContactDirectory(listOf(renamed))
+        assertEquals(listOf(alice), first.favorites)
+        assertEquals(emptyList<ContactItem>(), next.favorites)
+        assertNull(next.phoneIndex[alice.phones.first().number])
+        assertEquals(renamed, next.phoneIndex["2025550142"])
+        assertEquals(5, next.sections.sectionStartIndices["Z"])
+        assertNull(next.sections.sectionStartIndices["A"])
+        assertTrue(ContactDirectory.Empty.phoneIndex.isEmpty())
+    }
+
     private fun contact(id: Long, name: String, starred: Boolean = false) = ContactItem(
         id = id,
         lookupKey = "k_$id",

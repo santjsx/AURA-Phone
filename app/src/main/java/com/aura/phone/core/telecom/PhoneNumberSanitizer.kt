@@ -24,13 +24,17 @@ import android.telephony.TelephonyManager
  */
 object PhoneNumberSanitizer {
 
+    private val BIDI_CONTROL_REGEX = "[\u200B-\u200F\uFEFF\u0000\u202A-\u202E\u2066-\u2069]".toRegex()
+    private val LINE_WHITESPACE_REGEX = "[\r\n\t]".toRegex()
+    private val UNICODE_SPACE_REGEX = "[\u00A0\u2000-\u200A\u3000 ]+".toRegex()
+
     fun sanitizePhoneNumber(input: String): String {
         if (input.isBlank()) return ""
 
         val stripped = input
-            .replace("[\u200B-\u200F\uFEFF\u0000\u202A-\u202E\u2066-\u2069]".toRegex(), "")
-            .replace("[\r\n\t]".toRegex(), "")
-            .replace("[\u00A0\u2000-\u200A\u3000 ]+".toRegex(), " ")
+            .replace(BIDI_CONTROL_REGEX, "")
+            .replace(LINE_WHITESPACE_REGEX, "")
+            .replace(UNICODE_SPACE_REGEX, " ")
             .trim()
 
         val sb = StringBuilder(stripped.length)
