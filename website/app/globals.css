@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+:root {
+  --line-midnight: #141019;
+  --line-surface: #201723;
+  --line-surface-elevated: #2c2231;
+  --line-plum: #38253d;
+  --line-twilight: #b5a0e8;
+  --line-flamingo: #eb85b8;
+  --line-sunset: #ffd29c;
+  --line-ivory: #f7eff6;
+  --line-muted: #bdaabd;
+  --line-caption: #a997af;
+  --line-hairline: rgba(255, 255, 255, 0.1);
+  --line-mint: #79cbb4;
+  --line-coral: #f47a88;
+  --ease-line: cubic-bezier(0.22, 1, 0.36, 1);
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    background-color: var(--line-midnight);
+    color: var(--line-ivory);
+    scroll-behavior: smooth;
+    scroll-padding-top: 5.5rem;
+    overflow-x: clip;
+  }
+
+  body {
+    background-color: var(--line-midnight);
+    color: var(--line-ivory);
+    font-family: var(--font-manrope), system-ui, -apple-system, sans-serif;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overflow-x: clip;
+  }
+
+  ::selection {
+    background-color: rgba(235, 133, 184, 0.28);
+    color: #f7eff6;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--line-sunset);
+    outline-offset: 3px;
+  }
+}
+
+.font-editorial {
+  font-family: var(--font-display-serif), Georgia, serif;
+}
+
+.vice-sunset-wash {
+  background:
+    radial-gradient(62% 48% at 78% 12%, rgba(235, 133, 184, 0.14) 0%, transparent 70%),
+    radial-gradient(54% 44% at 18% 18%, rgba(181, 160, 232, 0.11) 0%, transparent 72%),
+    linear-gradient(180deg, #1a1220 0%, #141019 36%, #141019 100%);
+}
+
+.vice-sunset-footer {
+  background:
+    radial-gradient(75% 85% at 50% 100%, rgba(255, 210, 156, 0.14) 0%, rgba(235, 133, 184, 0.1) 42%, transparent 78%),
+    #141019;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

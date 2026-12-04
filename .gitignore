@@ -39,4 +39,8 @@ tmp_*
 
 # Local website / Wrangler artifacts
 website/node_modules/
+website/.next/
+website/out/
+website/next-env.d.ts
+website/*.tsbuildinfo
 .wrangler/
